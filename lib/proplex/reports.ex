@@ -25,7 +25,24 @@ defmodule Proplex.Reports do
   def get_report!(id) do
     Report
     |> Repo.get!(id)
-    |> Repo.preload([:reporter, :reported])
+    |> Repo.preload(reporter: :profile, reported: :profile)
+  end
+
+  def list_reports_for_reporter(%User{id: reporter_id}, opts \\ []) do
+    query =
+      from r in Report,
+        where: r.reporter_id == ^reporter_id,
+        preload: [reported: :profile]
+
+    Proplex.Pagination.paginate(query, opts)
+  end
+
+  def list_all_reports(opts \\ []) do
+    query =
+      from r in Report,
+        preload: [reporter: :profile, reported: :profile]
+
+    Proplex.Pagination.paginate(query, opts)
   end
 
   def change_report(%Report{} = report \\ %Report{}, attrs \\ %{}) do

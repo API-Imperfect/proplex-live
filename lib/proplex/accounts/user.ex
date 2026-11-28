@@ -1,5 +1,4 @@
 defmodule Proplex.Accounts.User do
-  alias Proplex.Accounts.UserToken
   use Ecto.Schema
   import Ecto.Changeset
 
@@ -207,5 +206,4 @@ defmodule Proplex.Accounts.User do
     Bcrypt.no_user_verify()
     false
   end
-
 end
