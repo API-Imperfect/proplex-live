@@ -54,6 +54,14 @@
               </.link>
 
               <.link
+                :if={Proplex.Authorization.can?(@current_scope.user, :view_own, :reports)}
+                navigate={~p"/reports"}
+                class="btn btn-ghost btn-sm"
+              >
+                My Reports
+              </.link>
+
+              <.link
                 :if={Proplex.Authorization.can?(@current_scope.user, :view_assigned, :issues)}
                 navigate={~p"/issues/assigned"}
                 class="btn btn-ghost btn-sm"
@@ -75,6 +83,9 @@
                 >
                   <li>
                     <.link navigate={~p"/admin/issues"}>All Issues</.link>
+                  </li>
+                  <li>
+                    <.link navigate={~p"/admin/reports"}>All Reports</.link>
                   </li>
                   <li>
                     <.link navigate={~p"/admin/apartments"}>All Apartments</.link>

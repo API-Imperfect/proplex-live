@@ -120,6 +120,14 @@ defmodule ProplexWeb.Router do
       live "/issues/:id", IssueLive.Show, :show
     end
 
+    live_session :require_reports_view_all,
+      on_mount: [
+        {ProplexWeb.UserAuth, :require_authenticated},
+        {ProplexWeb.UserAuthorization, {:require_permission, :reports, :view_all}}
+      ] do
+      live "/admin/reports", ReportLive.AdminIndex, :index
+    end
+
     live_session :require_issues_view_all,
       on_mount: [
         {ProplexWeb.UserAuth, :require_authenticated},
