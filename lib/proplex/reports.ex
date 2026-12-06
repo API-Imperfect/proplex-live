@@ -5,6 +5,7 @@ defmodule Proplex.Reports do
   alias Ecto.Multi
   alias Proplex.Repo
   alias Proplex.RateLimit
+  alias Proplex.Accounts
   alias Proplex.Accounts.{Profile, User}
   alias Proplex.Apartments
   alias Proplex.Apartments.{Apartment, Tenancy}
@@ -15,6 +16,10 @@ defmodule Proplex.Reports do
   @warning_threshold 3
 
   @flag_threshold 5
+
+  # Reputation every profile starts with (the column default), and the
+  # value reset_report_count/1 restores.
+  @initial_reputation 100
 
   @reputation_penalty_per_report 20
 
@@ -43,6 +48,52 @@ defmodule Proplex.Reports do
         preload: [reporter: :profile, reported: :profile]
 
     Proplex.Pagination.paginate(query, opts)
+  end
+
+  # ── Moderation (admin actions on the user page) ────────────────
+
+  @doc """
+  Suspends a user's app access and logs them out everywhere.
+
+  The suspension and the token deletion run in one transaction: either
+  both happen or neither does.
+
+  Returns `{:ok, {user, deleted_tokens}}`. The caller (the LiveView) passes
+  `deleted_tokens` to `UserAuth.disconnect_sessions/1` to close any open
+  LiveViews, because that's web-layer code the context shouldn't call.
+  """
+  def suspend_user(%User{} = user) do
+    Repo.transact(fn ->
+      with {:ok, user} <- user |> User.suspend_changeset() |> Repo.update() do
+        {:ok, {user, Accounts.delete_user_tokens(user)}}
+      end
+    end)
+  end
+
+  @doc "Restores app access. The user can log in again; the flag is untouched."
+  def reinstate_user(%User{} = user) do
+    user |> User.reactivate_changeset() |> Repo.update()
+  end
+
+  @doc "Clears the admin-review flag set when the user hit the report threshold."
+  def clear_flag(%User{} = user) do
+    user |> User.clear_flag_changeset() |> Repo.update()
+  end
+
+  @doc """
+  Resets the profile's report count to 0 and reputation to
+  `@initial_reputation`. The report rows themselves are kept.
+  """
+  def reset_report_count(%User{id: user_id}) do
+    case Repo.get_by(Profile, user_id: user_id) do
+      nil ->
+        {:error, :profile_not_found}
+
+      %Profile{} = profile ->
+        profile
+        |> Ecto.Changeset.change(report_count: 0, reputation: @initial_reputation)
+        |> Repo.update()
+    end
   end
 
   def change_report(%Report{} = report \\ %Report{}, attrs \\ %{}) do

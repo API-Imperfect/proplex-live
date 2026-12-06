@@ -4,6 +4,7 @@ defmodule ProplexWeb.UserLive.AdminEdit do
   alias Proplex.Apartments
   alias Proplex.Accounts
   alias Proplex.Authorization
+  alias Proplex.Reports
 
   @role_options ~w(tenant technician admin)
 
@@ -86,6 +87,80 @@ defmodule ProplexWeb.UserLive.AdminEdit do
             </.form>
           </div>
         </div>
+
+        <div
+          :if={not @self_edit?}
+          class="mt-4 rounded-box border border-base-300 bg-base-200 px-6 pb-6 pt-5 sm:px-8"
+        >
+          <div class="border-b border-base-300 pb-3">
+            <h2 class="text-lg font-semibold">Moderation</h2>
+            <p class="mt-1 text-sm text-base-content/70">
+              Report history and enforcement actions. Suspension only revokes app access — the lease and rent obligations remain in force,unless otherwise
+            </p>
+          </div>
+
+          <dl class="mt-4 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
+            <div>
+              <dt class="text-xs text-base-content/60">Reputation</dt>
+              <dd class="font-medium">{reputation_label(@user.profile)}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-base-content/60">Reports received</dt>
+              <dd class="font-medium">{report_count_label(@user.profile)}</dd>
+            </div>
+            <div>
+              <dt class="text-xs text-base-content/60">Flag status</dt>
+              <dd class="font-medium">
+                <%= if @user.flagged_at do %>
+                  <span class="text-warning">
+                    Flagged {Calendar.strftime(@user.flagged_at, "%b %-d, %Y")}
+                  </span>
+                <% else %>
+                  <span class="text-base-content/60">Not flagged</span>
+                <% end %>
+              </dd>
+            </div>
+            <div>
+              <dt class="text-xs text-base-content/60">App access</dt>
+              <dd class="font-medium">
+                <%= if @user.suspended_at do %>
+                  <span class="text-error">
+                    Suspended {Calendar.strftime(@user.suspended_at, "%b %-d, %Y")}
+                  </span>
+                <% else %>
+                  <span class="text-success">Active</span>
+                <% end %>
+              </dd>
+            </div>
+          </dl>
+          <div class="mt-5 flex flex-wrap gap-2">
+            <%= if @user.suspended_at do %>
+              <.button phx-click="reinstate" class="btn btn-outline btn-sm">
+                <.icon name="hero-arrow-path" class="size-4" /> Reinstate access
+              </.button>
+            <% else %>
+              <.button
+                phx-click="suspend"
+                data-confirm="Suspend this user's app access? They'll be logged out across all devices immediately. This does NOT end their lease or rent obligations."
+                class="btn btn-outline btn-error btn-sm"
+              >
+                <.icon name="hero-no-symbol" class="size-4" /> Suspend access
+              </.button>
+            <% end %>
+            <.button :if={@user.flagged_at} phx-click="clear_flag" class="btn btn-outline btn-sm">
+              <.icon name="hero-check" class="size-4" /> Clear flag
+            </.button>
+
+            <.button
+              :if={@user.profile && @user.profile.report_count > 0}
+              phx-click="reset_count"
+              data-confirm="Reset this user's report count to 0 and restore reputation to 100? The underlying report rows stay intact — only the denormalized counters reset."
+              class="btn btn-outline btn-sm"
+            >
+              <.icon name="hero-arrow-uturn-left" class="size-4" /> Reset report count
+            </.button>
+          </div>
+        </div>
       </div>
     </Layouts.app>
     """
@@ -93,7 +168,7 @@ defmodule ProplexWeb.UserLive.AdminEdit do
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    user = Accounts.get_user!(id)
+    user = Accounts.get_user!(id) |> Proplex.Repo.preload(:profile)
 
     current_role = current_global_role(user)
 
@@ -149,6 +224,59 @@ defmodule ProplexWeb.UserLive.AdminEdit do
     end
   end
 
+  def handle_event("suspend", _params, socket) do
+    if socket.assigns.self_edit? do
+      {:noreply, put_flash(socket, :error, "You can't suspend your own account.")}
+    else
+      # suspend_user/1 also returns the deleted session tokens. Disconnect
+      # those sessions so any page the user has open drops them immediately.
+      suspend = fn user ->
+        with {:ok, {suspended, tokens}} <- Reports.suspend_user(user) do
+          ProplexWeb.UserAuth.disconnect_sessions(tokens)
+          {:ok, suspended}
+        end
+      end
+
+      moderate(socket, suspend, "App access suspended.")
+    end
+  end
+
+  def handle_event("reinstate", _params, socket) do
+    moderate(socket, &Reports.reinstate_user/1, "App access reinstated.")
+  end
+
+  def handle_event("clear_flag", _params, socket) do
+    moderate(socket, &Reports.clear_flag/1, "Flag cleared.")
+  end
+
+  def handle_event("reset_count", _params, socket) do
+    wrapped = fn user ->
+      case Reports.reset_report_count(user) do
+        {:ok, _profile} -> {:ok, user}
+        other -> other
+      end
+    end
+
+    moderate(socket, wrapped, "Report count reset.")
+  end
+
+  defp moderate(socket, fun, success_message) do
+    user = socket.assigns.user
+
+    case fun.(user) do
+      {:ok, _updated} ->
+        fresh = Accounts.get_user!(user.id) |> Proplex.Repo.preload(:profile)
+
+        {:noreply,
+         socket
+         |> assign(:user, fresh)
+         |> put_flash(:info, success_message)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, "Moderation action failed: #{inspect(reason)}")}
+    end
+  end
+
   defp current_global_role(user) do
     user
     |> Authorization.list_user_roles()
@@ -170,4 +298,11 @@ defmodule ProplexWeb.UserLive.AdminEdit do
   defp role_badge_class("technician"), do: "badge-warning"
   defp role_badge_class("tenant"), do: "badge-ghost"
   defp role_badge_class(_), do: "badge-ghost"
+
+  defp reputation_label(nil), do: "-"
+  defp reputation_label(%{reputation: r}) when is_number(r), do: "#{r} / 100"
+  defp reputation_label(_), do: "-"
+  defp report_count_label(nil), do: "0"
+  defp report_count_label(%{report_count: n}) when is_integer(n), do: to_string(n)
+  defp report_count_label(_), do: "0"
 end

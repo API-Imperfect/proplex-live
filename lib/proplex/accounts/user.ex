@@ -183,8 +183,14 @@ defmodule Proplex.Accounts.User do
     change(user, suspended_at: DateTime.utc_now(:second))
   end
 
+  # Restores app access only. The flag is cleared separately (clear_flag_changeset/1),
+  # so reinstating doesn't hide that the user was flagged.
   def reactivate_changeset(user) do
-    change(user, suspended_at: nil, flagged_at: nil)
+    change(user, suspended_at: nil)
+  end
+
+  def clear_flag_changeset(user) do
+    change(user, flagged_at: nil)
   end
 
   def suspended?(%__MODULE__{suspended_at: suspended_at}) do
