@@ -2,6 +2,8 @@ defmodule ProplexWeb.UserLive.ProfileShow do
   use ProplexWeb, :live_view
 
   alias Proplex.Accounts
+  alias Proplex.Authorization
+  alias Proplex.Reports
 
   @impl true
   def render(assigns) do
@@ -25,6 +27,22 @@ defmodule ProplexWeb.UserLive.ProfileShow do
               {display_name(@user)}
             </h1>
             <p class="mt-1 text-sm text-base-content/70">@{@user.username}</p>
+
+            <%!-- Admin-only moderation pills. Flag/suspension state is
+                  privileged, so only admins see it. Uses && and ||, not
+                  and/or: flagged_at is a DateTime or nil, and `or` only
+                  accepts true/false on its left (BadBooleanError). --%>
+            <div
+              :if={@admin_view? && (@user.flagged_at || @user.suspended_at)}
+              class="mt-3 flex flex-wrap justify-center gap-2"
+            >
+              <span :if={@user.flagged_at} class="badge badge-warning gap-1">
+                <.icon name="hero-flag" class="size-3" /> Flagged for review
+              </span>
+              <span :if={@user.suspended_at} class="badge badge-error gap-1">
+                <.icon name="hero-no-symbol" class="size-3" /> App access suspended
+              </span>
+            </div>
           </div>
 
           <p :if={@user.profile.bio} class="mt-6 text-center text-base-content/80">
@@ -91,6 +109,19 @@ defmodule ProplexWeb.UserLive.ProfileShow do
               <.icon name="hero-pencil-square" class="size-4" /> Edit Profile
             </.link>
           </div>
+
+          <%!-- Shown only when the viewer could actually file this report:
+                a same-building neighbour they haven't reported yet. Links to
+                the report form with that apartment pre-selected. --%>
+          <div :if={@can_report_apt_id} class="mt-6">
+            <.link
+              id="report-this-tenant"
+              navigate={~p"/reports/new?#{[apartment_id: @can_report_apt_id]}"}
+              class="btn btn-outline btn-warning w-full"
+            >
+              <.icon name="hero-flag" class="size-4" /> Report this tenant
+            </.link>
+          </div>
         </div>
       </div>
     </Layouts.app>
@@ -107,7 +138,45 @@ defmodule ProplexWeb.UserLive.ProfileShow do
         {:ok, socket |> put_flash(:error, "User not found.") |> redirect(to: ~p"/")}
 
       user ->
-        {:ok, assign(socket, user: user)}
+        viewer = socket.assigns.current_scope && socket.assigns.current_scope.user
+
+        {:ok,
+         socket
+         |> assign(:user, user)
+         |> assign(:admin_view?, admin_viewer?(viewer))
+         |> assign(:can_report_apt_id, can_report_apt_id(viewer, user))}
+    end
+  end
+
+  # Only admins see the flag/suspension pills.
+  defp admin_viewer?(nil), do: false
+  defp admin_viewer?(viewer), do: Authorization.has_role?(viewer, "admin")
+
+  # The apartment id to pre-select on /reports/new if the viewer may report
+  # this profile's owner, nil otherwise (which hides the button). Uses the
+  # same neighbour list as the form, so the button never leads to a form
+  # that rejects the tenant.
+  defp can_report_apt_id(nil, _user), do: nil
+
+  defp can_report_apt_id(viewer, user) do
+    cond do
+      viewer.id == user.id ->
+        nil
+
+      not Authorization.can?(viewer, :create, :reports) ->
+        nil
+
+      true ->
+        case Reports.list_reportable_neighbors(viewer) do
+          {:ok, _apt, neighbors} ->
+            case Enum.find(neighbors, &(&1.user_id == user.id)) do
+              nil -> nil
+              neighbor -> neighbor.apartment_id
+            end
+
+          _ ->
+            nil
+        end
     end
   end
 

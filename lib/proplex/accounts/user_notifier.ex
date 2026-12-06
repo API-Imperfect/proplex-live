@@ -98,4 +98,74 @@ defmodule Proplex.Accounts.UserNotifier do
     ==============================
     """)
   end
+
+  @doc """
+  Written notice that app access has been suspended. Sent when
+  Reports.suspend_user/1 transitions a user FROM active TO suspended.
+  """
+  def deliver_account_suspended(%User{} = user) do
+    deliver(user.email, "Your Proplex account has been suspended", """
+    Hi #{handle(user)},
+
+    Your Proplex app access has been suspended following admin review.
+    This action took effect immediately — active sessions have been
+    logged out across all devices.
+
+    Important: this does NOT affect your lease.
+
+      • Your lease and rent obligations remain in force.
+      • This is an app-access change only, not a legal eviction.
+      • If eviction is ever warranted, you will be notified in advance.
+
+    What to do next:
+
+      • If you believe this was applied in error, reply to this email.
+        A property admin reads every reply and will follow up directly.
+
+      • For matters related to your lease, contact your property
+        manager through the usual channels. They're unchanged.
+
+    — The Proplex team
+    """)
+  end
+
+  @doc """
+  Written notice that app access has been restored. Sent when
+  Reports.reinstate_user/1 transitions a user FROM suspended TO
+  active. Reuses the no-op/actual-transition split so an idempotent
+  reinstate click on an already-active account doesn't send anything.
+  """
+  def deliver_account_reinstated(%User{} = user) do
+    deliver(user.email, "Your Proplex account has been reinstated", """
+    Hi #{handle(user)},
+
+    Your Proplex app access has been restored. You can log in again at
+    your usual URL using your existing email and password.
+
+    A few things to keep in mind:
+
+      • Please take a moment to review the community rules:
+        #{rules_url()}
+
+      • Report history from before the suspension is preserved. If
+        admins reset it during review, you'll see it reflected on
+        your profile.
+
+      • If you have questions about what changed or what led to the
+        suspension, reply to this email.
+
+    Welcome back.
+
+    — The Proplex team
+    """)
+  end
+
+  # Private — pick a friendly salutation. Username when we have it,
+  # email as the guaranteed fallback.
+  defp handle(%User{username: username}) when is_binary(username), do: username
+  defp handle(%User{email: email}), do: email
+
+  defp rules_url do
+    ProplexWeb.Endpoint.url() <> "/rules"
+  end
 end

@@ -57,6 +57,23 @@ defmodule ProplexWeb.UserLive.AdminIndex do
                       >
                         you
                       </span>
+                      <%!-- Moderation pills next to the handle, so admins
+                          scanning the table spot flagged / suspended users
+                          at a glance. Rendered only when the state is set. --%>
+                      <span
+                        :if={row.user.flagged_at}
+                        class="badge badge-warning badge-sm ml-1"
+                        title="Flagged for review"
+                      >
+                        <.icon name="hero-flag" class="size-3" /> flagged
+                      </span>
+                      <span
+                        :if={row.user.suspended_at}
+                        class="badge badge-error badge-sm ml-1"
+                        title="App access suspended"
+                      >
+                        <.icon name="hero-no-symbol" class="size-3" /> suspended
+                      </span>
                     </td>
                     <td class="whitespace-nowrap">{row.user.email}</td>
                     <td class="whitespace-nowrap">

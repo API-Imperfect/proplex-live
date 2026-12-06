@@ -137,7 +137,7 @@ defmodule ProplexWeb.ReportLive.New do
   end
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(params, _session, socket) do
     reporter = socket.assigns.current_scope.user
 
     case Reports.list_reportable_neighbors(reporter) do
@@ -154,6 +154,14 @@ defmodule ProplexWeb.ReportLive.New do
          |> assign(:reporter_apartment, reporter_apt)}
 
       {:ok, reporter_apt, neighbors} ->
+        # Pre-fill support: "Report this tenant" on a profile page links
+        # here with ?apartment_id=N. It's only honoured when that apartment
+        # is in this reporter's neighbour list; a crafted id is ignored.
+        prefill_apt_id = resolve_prefill(params, neighbors)
+
+        prefill_attrs =
+          if prefill_apt_id, do: %{"reported_apartment_id" => prefill_apt_id}, else: %{}
+
         {:ok,
          socket
          |> assign(:state, :ready)
@@ -164,9 +172,22 @@ defmodule ProplexWeb.ReportLive.New do
          |> assign(:title_max, @title_max)
          |> assign(:description_min, @description_min)
          |> assign(:description_max, @description_max)
-         |> assign_form(build_changeset(%{}))}
+         |> assign_form(build_changeset(prefill_attrs))}
     end
   end
+
+  # Returns the ?apartment_id= value as an integer if it matches one of the
+  # reporter's neighbours, nil otherwise. URL input is untrusted, so this
+  # stops a crafted id from bypassing the same-building / not-yet-reported
+  # rules built into the neighbour query.
+  defp resolve_prefill(%{"apartment_id" => value}, neighbors) do
+    case Integer.parse(to_string(value)) do
+      {id, ""} -> if Enum.any?(neighbors, &(&1.apartment_id == id)), do: id, else: nil
+      _ -> nil
+    end
+  end
+
+  defp resolve_prefill(_params, _neighbors), do: nil
 
   @impl true
   def handle_event("validate", %{"report" => attrs}, socket) do

@@ -11,7 +11,13 @@ defmodule Proplex.Reports do
   alias Proplex.Apartments.{Apartment, Tenancy}
   alias Proplex.Authorization
   alias Proplex.Reports.Report
-  alias Proplex.Workers.{AdminReviewEmail, ReportWarningEmail}
+
+  alias Proplex.Workers.{
+    AccountReinstatedEmail,
+    AccountSuspendedEmail,
+    AdminReviewEmail,
+    ReportWarningEmail
+  }
 
   @warning_threshold 3
 
@@ -61,18 +67,53 @@ defmodule Proplex.Reports do
   Returns `{:ok, {user, deleted_tokens}}`. The caller (the LiveView) passes
   `deleted_tokens` to `UserAuth.disconnect_sessions/1` to close any open
   LiveViews, because that's web-layer code the context shouldn't call.
+
+  The user is emailed only on a real active → suspended change. Suspending
+  someone who is already suspended does nothing, so they aren't emailed twice.
   """
-  def suspend_user(%User{} = user) do
-    Repo.transact(fn ->
-      with {:ok, user} <- user |> User.suspend_changeset() |> Repo.update() do
-        {:ok, {user, Accounts.delete_user_tokens(user)}}
-      end
-    end)
+  def suspend_user(%User{suspended_at: %DateTime{}} = already_suspended) do
+    {:ok, {already_suspended, []}}
   end
 
-  @doc "Restores app access. The user can log in again; the flag is untouched."
+  def suspend_user(%User{} = user) do
+    result =
+      Repo.transact(fn ->
+        with {:ok, user} <- user |> User.suspend_changeset() |> Repo.update() do
+          {:ok, {user, Accounts.delete_user_tokens(user)}}
+        end
+      end)
+
+    # Queue the email only after the transaction has committed, so a
+    # failed suspension never sends a "you've been suspended" email.
+    with {:ok, {suspended, _tokens}} <- result do
+      enqueue_user_email(AccountSuspendedEmail, suspended)
+    end
+
+    result
+  end
+
+  @doc """
+  Restores app access. The user can log in again; the flag is untouched.
+
+  The user is emailed only on a real suspended → active change.
+  """
+  def reinstate_user(%User{suspended_at: nil} = already_active), do: {:ok, already_active}
+
   def reinstate_user(%User{} = user) do
-    user |> User.reactivate_changeset() |> Repo.update()
+    with {:ok, reinstated} <- user |> User.reactivate_changeset() |> Repo.update() do
+      enqueue_user_email(AccountReinstatedEmail, reinstated)
+      {:ok, reinstated}
+    end
+  end
+
+  # Only the user id goes into the job; the worker fetches the user again.
+  # Like the report emails, a failure to queue doesn't undo the action.
+  defp enqueue_user_email(worker, %User{id: user_id}) do
+    %{user_id: user_id}
+    |> worker.new()
+    |> Oban.insert()
+
+    :ok
   end
 
   @doc "Clears the admin-review flag set when the user hit the report threshold."
