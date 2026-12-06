@@ -79,12 +79,24 @@ defmodule Proplex.Reports do
 
   defp ensure_reportable(%User{} = reporter, reported_id) do
     with {:ok, reported_id} <- parse_id(reported_id),
-         {:ok, _apartment, neighbors} <- list_reportable_neighbors(reporter),
-         true <- Enum.any?(neighbors, &(&1.user_id == reported_id)) do
+         {:ok, allowed_ids} <- reportable_user_ids(reporter),
+         true <- reported_id in allowed_ids do
       :ok
     else
       {:error, :no_active_apartment} -> {:error, :no_active_apartment}
       _ -> {:error, :not_reportable}
+    end
+  end
+
+  # Admins (reports:manage) can report any tenant; everyone else only
+  # their neighbours. Both lists already hide people reported before.
+  defp reportable_user_ids(%User{} = reporter) do
+    if Authorization.can?(reporter, :manage, :reports) do
+      {:ok, Enum.map(list_reportable_tenants_for_admin(reporter), & &1.user_id)}
+    else
+      with {:ok, _apartment, neighbors} <- list_reportable_neighbors(reporter) do
+        {:ok, Enum.map(neighbors, & &1.user_id)}
+      end
     end
   end
 
@@ -185,6 +197,42 @@ defmodule Proplex.Reports do
   end
 
   defp enqueue_escalation_emails(_report, :no_escalation), do: :ok
+
+  def list_reportable_tenants_for_admin(%User{id: admin_id}) do
+    # Tenants this admin has already reported (reports filed BY the admin).
+    already_reported_ids =
+      Repo.all(
+        from r in Report,
+          where: r.reporter_id == ^admin_id,
+          select: r.reported_id
+      )
+
+    from(u in User,
+      join: ur in Authorization.UserRole,
+      on: ur.user_id == u.id,
+      join: role in Authorization.Role,
+      on: role.id == ur.role_id,
+      where: role.name == "tenant",
+      where: u.id != ^admin_id,
+      where: u.id not in ^already_reported_ids,
+      left_join: t in Tenancy,
+      on: t.user_id == u.id and is_nil(t.end_date),
+      left_join: a in Apartment,
+      on: a.id == t.apartment_id and is_nil(a.archived_at),
+      left_join: p in Profile,
+      on: p.user_id == u.id,
+      order_by: [a.building_name, a.unit_number, u.username],
+      select: %{
+        user_id: u.id,
+        username: u.username,
+        first_name: p.first_name,
+        last_name: p.last_name,
+        building_name: a.building_name,
+        unit_number: a.unit_number
+      }
+    )
+    |> Repo.all()
+  end
 
   def list_reportable_neighbors(%User{id: reporter_id} = reporter) do
     case Apartments.get_current_apartment_for_user(reporter) do

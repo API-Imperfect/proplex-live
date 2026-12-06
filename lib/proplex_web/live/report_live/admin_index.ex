@@ -15,6 +15,9 @@ defmodule ProplexWeb.ReportLive.AdminIndex do
               Misconduct reports across every tenant, newest first. Flag/suspension lives on the tenant's user page.
             </p>
           </div>
+          <.link navigate={~p"/admin/reports/new"} class="btn btn-primary btn-sm">
+            <.icon name="hero-plus" class="size-4" /> New report
+          </.link>
         </div>
 
         <p :if={@rows != []} class="mb-2 text-xs text-base-content/60">

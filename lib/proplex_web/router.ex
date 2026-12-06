@@ -156,6 +156,14 @@ defmodule ProplexWeb.Router do
       live "/admin/users/:id/edit", UserLive.AdminEdit, :edit
     end
 
+    live_session :require_reports_manage,
+      on_mount: [
+        {ProplexWeb.UserAuth, :require_authenticated},
+        {ProplexWeb.UserAuthorization, {:require_permission, :reports, :manage}}
+      ] do
+      live "/admin/reports/new", ReportLive.AdminNew, :new
+    end
+
     live_session :require_profiles_view,
       on_mount: [
         {ProplexWeb.UserAuth, :require_authenticated},
