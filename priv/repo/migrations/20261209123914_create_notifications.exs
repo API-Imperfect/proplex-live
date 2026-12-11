@@ -3,7 +3,7 @@ defmodule Proplex.Repo.Migrations.CreateNotifications do
 
   def change do
     create table(:notifications) do
-      add: user_id, references(:users, on_delete: :delete_all), null: false
+      add :user_id, references(:users, on_delete: :delete_all), null: false
 
       add :type, :string, null: false
       add :title, :string, null: false

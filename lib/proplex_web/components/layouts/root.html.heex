@@ -96,6 +96,10 @@
                 </ul>
               </div>
 
+              {live_render(@conn, ProplexWeb.NotificationLive.Bell,
+                id: "navbar-notification-bell",
+                session: %{"user_id" => @current_scope.user.id}
+              )}
               <div class="dropdown dropdown-end hidden sm:block">
                 <div
                   tabindex="0"

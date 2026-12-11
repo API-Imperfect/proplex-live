@@ -104,14 +104,13 @@ defmodule ProplexWeb.Router do
       live "/reports/new", ReportLive.New, :new
     end
 
-     live_session :require_reports_view_own,
+    live_session :require_reports_view_own,
       on_mount: [
         {ProplexWeb.UserAuth, :require_authenticated},
         {ProplexWeb.UserAuthorization, {:require_permission, :reports, :view_own}}
       ] do
       live "/reports", ReportLive.Index, :index
     end
-
 
     live_session :require_issues_detail,
       on_mount: [
@@ -170,6 +169,13 @@ defmodule ProplexWeb.Router do
         {ProplexWeb.UserAuthorization, {:require_permission, :profiles, :view}}
       ] do
       live "/users/:username/profile", UserLive.ProfileShow, :show
+    end
+
+    live_session :require_authenticated_notifications,
+      on_mount: [
+        {ProplexWeb.UserAuth, :require_authenticated}
+      ] do
+      live "/notifications", NotificationLive.Index, :index
     end
 
     post "/users/update-password", UserSessionController, :update_password
