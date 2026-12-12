@@ -123,4 +123,15 @@ defmodule Proplex.Notifications do
     from(n in Notification, where: n.user_id == ^user_id and is_nil(n.read_at))
     |> Repo.aggregate(:count)
   end
+
+  @spec prune_read(DateTime.t()) :: non_neg_integer()
+  def prune_read(%DateTime{} = cutoff) do
+    {count, _} =
+      Repo.delete_all(
+        from n in Notification,
+          where: not is_nil(n.read_at) and n.read_at < ^cutoff
+      )
+
+    count
+  end
 end

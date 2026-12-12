@@ -47,9 +47,13 @@ config :proplex, Proplex.Mailer, adapter: Swoosh.Adapters.Local
 config :proplex, Oban,
   engine: Oban.Engines.Basic,
   repo: Proplex.Repo,
-  queues: [mailers: 10],
+  queues: [mailers: 10, maintenance: 1],
   plugins: [
-    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7}
+    {Oban.Plugins.Pruner, max_age: 60 * 60 * 24 * 7},
+    {Oban.Plugins.Cron,
+     crontab: [
+       {"0 3 * * *", Proplex.Workers.NotificationPruner}
+     ]}
   ]
 
 # Configure esbuild (the version is required)
@@ -99,7 +103,7 @@ config :logger, :default_formatter,
     :report_count,
     :reputation,
     :category,
-    :buiding_name,
+    :building_name,
     :unit_number,
     :floor,
     :issue_id,
@@ -108,7 +112,9 @@ config :logger, :default_formatter,
     :priority,
     :resolved_on,
     :failed_step,
-    :failed_value
+    :failed_value,
+    :count,
+    :retention_days
   ]
 
 # Use Jason for JSON parsing in Phoenix
